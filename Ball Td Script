@@ -1,0 +1,292 @@
+-- Services
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local ServerStorage = game:GetService("ServerStorage")
+local Workspace = game:GetService("Workspace")
+local Debris = game:GetService("Debris")
+
+-- Module for configuration
+local GameConfig = {
+    CRATE_SPAWN_INTERVAL = 30, -- seconds between crate spawns
+    UNIT_SPAWN_INTERVAL = 10, -- seconds between unit waves
+    MAX_CRATES = 5,
+    MAX_UNITS_PER_WAVE = 20,
+    SPAWN_POSITIONS = {
+        Vector3.new(0, 5, -100), -- Example spawn positions
+        Vector3.new(50, 5, -100),
+        Vector3.new(-50, 5, -100)
+    },
+    PATH_POINTS = { -- Unit path waypoints
+        Vector3.new(0, 5, -50),
+        Vector3.new(0, 5, 0),
+        Vector3.new(0, 5, 50),
+        Vector3.new(0, 5, 100)
+    }
+}
+
+-- Crate spawner module
+local CrateSpawner = {}
+
+function CrateSpawner.init()
+    -- Create crate folder
+    local crateFolder = Instance.new("Folder")
+    crateFolder.Name = "Crates"
+    crateFolder.Parent = Workspace
+    
+    -- Start spawning crates
+    spawn(function()
+        while true do
+            task.wait(GameConfig.CRATE_SPAWN_INTERVAL)
+            CrateSpawner.spawnCrate()
+        end
+    end)
+end
+
+function CrateSpawner.spawnCrate()
+    local currentCrates = Workspace:FindFirstChild("Crates")
+    if currentCrates and #currentCrates:GetChildren() >= GameConfig.MAX_CRATES then
+        return
+    end
+    
+    -- Select random spawn position
+    local spawnPos = GameConfig.SPAWN_POSITIONS[math.random(1, #GameConfig.SPAWN_POSITIONS)]
+    
+    -- Load or create crate model
+    local crateTemplate
+    if ServerStorage:FindFirstChild("CrateTemplate") then
+        crateTemplate = ServerStorage.CrateTemplate:Clone()
+    else
+        -- Create a basic crate if template doesn't exist
+        crateTemplate = Instance.new("Part")
+        crateTemplate.Name = "Crate"
+        crateTemplate.Size = Vector3.new(4, 4, 4)
+        crateTemplate.Anchored = true
+        crateTemplate.CanCollide = true
+        crateTemplate.Material = Enum.Material.Wood
+        crateTemplate.BrickColor = BrickColor.new("Reddish brown")
+        
+        -- Add sparkles for visual effect
+        local sparkles = Instance.new("Sparkles")
+        sparkles.Parent = crateTemplate
+    end
+    
+    -- Position and spawn crate
+    local crate = crateTemplate:Clone()
+    crate.Position = spawnPos + Vector3.new(0, 2.5, 0)
+    crate.Parent = Workspace:FindFirstChild("Crates") or Workspace
+    
+    -- Add click detection for collection
+    local clickDetector = Instance.new("ClickDetector")
+    clickDetector.MaxActivationDistance = 10
+    clickDetector.Parent = crate
+    
+    clickDetector.MouseClick:Connect(function(player)
+        CrateSpawner.collectCrate(crate, player)
+    end)
+    
+    -- Auto-remove after 2 minutes if not collected
+    Debris:AddItem(crate, 120)
+    
+    print("Crate spawned at:", spawnPos)
+end
+
+function CrateSpawner.collectCrate(crate, player)
+    if not crate or not crate.Parent then return end
+    
+    -- Award player
+    local leaderstats = player:FindFirstChild("leaderstats")
+    if leaderstats then
+        local coins = leaderstats:FindFirstChild("Coins")
+        if coins then
+            coins.Value = coins.Value + 100 -- Award coins
+        end
+    end
+    
+    -- Visual effects
+    local explosion = Instance.new("Explosion")
+    explosion.Position = crate.Position
+    explosion.BlastRadius = 5
+    explosion.BlastPressure = 0
+    explosion.Parent = Workspace
+    
+    -- Remove crate
+    crate:Destroy()
+    
+    print(player.Name .. " collected a crate!")
+end
+
+-- Unit spawner module
+local UnitSpawner = {}
+
+function UnitSpawner.init()
+    -- Create unit folder
+    local unitFolder = Instance.new("Folder")
+    unitFolder.Name = "Units"
+    unitFolder.Parent = Workspace
+    
+    -- Start spawning units
+    spawn(function()
+        while true do
+            task.wait(GameConfig.UNIT_SPAWN_INTERVAL)
+            UnitSpawner.spawnWave()
+        end
+    end)
+end
+
+function UnitSpawner.spawnWave()
+    local waveSize = math.random(5, GameConfig.MAX_UNITS_PER_WAVE)
+    
+    for i = 1, waveSize do
+        task.wait(0.5) -- Stagger unit spawns
+        UnitSpawner.spawnUnit(i)
+    end
+    
+    print("Wave spawned with " .. waveSize .. " units")
+end
+
+function UnitSpawner.spawnUnit(unitNumber)
+    local spawnPos = GameConfig.SPAWN_POSITIONS[math.random(1, #GameConfig.SPAWN_POSITIONS)]
+    
+    -- Load or create unit model
+    local unitTemplate
+    if ServerStorage:FindFirstChild("UnitTemplate") then
+        unitTemplate = ServerStorage.UnitTemplate:Clone()
+    else
+        -- Create a basic ball unit
+        unitTemplate = Instance.new("Part")
+        unitTemplate.Name = "Unit"
+        unitTemplate.Shape = Enum.PartType.Ball
+        unitTemplate.Size = Vector3.new(4, 4, 4)
+        unitTemplate.Anchored = false
+        unitTemplate.CanCollide = true
+        unitTemplate.Material = Enum.Material.Neon
+        
+        -- Add health
+        local humanoid = Instance.new("Humanoid")
+        humanoid.MaxHealth = 100
+        humanoid.Health = 100
+        humanoid.Parent = unitTemplate
+        
+        -- Add body mover
+        local bodyVelocity = Instance.new("BodyVelocity")
+        bodyVelocity.MaxForce = Vector3.new(4000, 0, 4000)
+        bodyVelocity.Velocity = Vector3.new(0, 0, 10)
+        bodyVelocity.Parent = unitTemplate
+    end
+    
+    -- Create unit
+    local unit = unitTemplate:Clone()
+    unit.Name = "Unit_" .. unitNumber
+    unit.Position = spawnPos + Vector3.new(math.random(-10, 10), 2, math.random(-10, 10))
+    
+    -- Assign random color
+    local colors = {BrickColor.new("Bright red"), BrickColor.new("Bright blue"), BrickColor.new("Bright green")}
+    unit.BrickColor = colors[math.random(1, #colors)]
+    
+    -- Add to workspace
+    local unitFolder = Workspace:FindFirstChild("Units") or Workspace
+    unit.Parent = unitFolder
+    
+    -- Make unit follow path
+    UnitSpawner.followPath(unit)
+    
+    -- Auto-remove if it reaches end or dies
+    unit.Humanoid.Died:Connect(function()
+        UnitSpawner.unitDied(unit)
+    end)
+end
+
+function UnitSpawner.followPath(unit)
+    if not unit then return end
+    
+    local currentWaypoint = 1
+    
+    while unit and unit.Parent and unit.Humanoid and unit.Humanoid.Health > 0 do
+        if currentWaypoint > #GameConfig.PATH_POINTS then
+            -- Unit reached the end - damage player base
+            UnitSpawner.reachEnd(unit)
+            break
+        end
+        
+        local targetPos = GameConfig.PATH_POINTS[currentWaypoint]
+        local direction = (targetPos - unit.Position).Unit
+        
+        -- Move unit toward waypoint
+        if unit:FindFirstChild("BodyVelocity") then
+            unit.BodyVelocity.Velocity = direction * 20
+        end
+        
+        -- Check if reached waypoint
+        if (unit.Position - targetPos).Magnitude < 5 then
+            currentWaypoint = currentWaypoint + 1
+        end
+        
+        task.wait(0.1)
+    end
+end
+
+function UnitSpawner.reachEnd(unit)
+    print("Unit reached the end!")
+    
+    -- Damage player logic here
+    if unit then
+        unit:Destroy()
+    end
+end
+
+function UnitSpawner.unitDied(unit)
+    if not unit then return end
+    
+    -- Award players for killing unit
+    local players = game:GetService("Players"):GetPlayers()
+    for _, player in ipairs(players) do
+        local leaderstats = player:FindFirstChild("leaderstats")
+        if leaderstats then
+            local coins = leaderstats:FindFirstChild("Coins")
+            if coins then
+                coins.Value = coins.Value + 10
+            end
+        end
+    end
+    
+    -- Visual effects
+    local explosion = Instance.new("Explosion")
+    explosion.Position = unit.Position
+    explosion.BlastRadius = 3
+    explosion.BlastPressure = 0
+    explosion.Parent = Workspace
+    
+    task.wait(0.5)
+    if unit then
+        unit:Destroy()
+    end
+end
+
+-- Main initialization
+local function initGame()
+    print("Initializing Ball Tower Defense Spawners...")
+    
+    -- Initialize spawners
+    CrateSpawner.init()
+    UnitSpawner.init()
+    
+    print("Game spawners initialized successfully!")
+end
+
+-- Start the game when server starts
+game.Players.PlayerAdded:Connect(function(player)
+    -- Setup leaderstats for new player
+    local leaderstats = Instance.new("Folder")
+    leaderstats.Name = "leaderstats"
+    
+    local coins = Instance.new("IntValue")
+    coins.Name = "Coins"
+    coins.Value = 100 -- Starting coins
+    coins.Parent = leaderstats
+    
+    leaderstats.Parent = player
+    
+    print(player.Name .. " joined the game!")
+end)
+
+-- Initialize game
+initGame()
